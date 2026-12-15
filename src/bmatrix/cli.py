@@ -100,12 +100,15 @@ def build_parser() -> argparse.ArgumentParser:
     _add_pair_source(products)
     products.set_defaults(handler=_products)
     partition = sub.add_parser("partition", help="Redistribui a matriz B global sem treinamento.")
-    partition.add_argument("--config", required=True)
-    partition.add_argument("--mpi-ranks", type=int, required=True)
+    partition.add_argument("experiment", nargs="?", type=Path)
+    partition.add_argument("--config")
+    partition.add_argument("--cycle")
+    partition.add_argument("--dry-run", action="store_true")
+    partition.add_argument("--mpi-ranks", type=int)
     partition.add_argument("--ranks-per-node", type=int)
     for name in ("output", "vbal", "nicas", "stddev", "background", "template"):
-        partition.add_argument("--" + name, type=Path, required=True)
-    partition.add_argument("--date", required=True, help="UTC ISO: YYYY-MM-DDTHH:MM:SSZ")
+        partition.add_argument("--" + name, type=Path)
+    partition.add_argument("--date", help="UTC ISO: YYYY-MM-DDTHH:MM:SSZ")
     partition.add_argument("--submit", action="store_true")
     partition.set_defaults(handler=_partition)
 
@@ -267,6 +270,28 @@ def _products(args: argparse.Namespace) -> int:
 def _partition(args: argparse.Namespace) -> int:
     from .partition import prepare, submit
 
+    if args.experiment is not None or args.config is None:
+        from .partition_experiment import prepare_experiment
+
+        if any(getattr(args, name) is not None for name in
+               ("config", "vbal", "nicas", "stddev", "background", "template", "date")):
+            raise ValueError("Use experiment discovery or explicit training configuration, not both")
+        if args.dry_run and args.submit:
+            raise ValueError("--dry-run cannot be combined with --submit")
+        output = prepare_experiment(
+            args.experiment or Path("."), cycle=args.cycle, ranks=args.mpi_ranks,
+            output=args.output, ranks_per_node=args.ranks_per_node, dry_run=args.dry_run,
+        )
+        if not args.dry_run:
+            print(output)
+            if args.submit:
+                print(submit(output))
+        return 0
+    if args.dry_run or args.cycle:
+        raise ValueError("--dry-run and --cycle require experiment discovery")
+    for name in ("mpi_ranks", "output", "vbal", "nicas", "stddev", "background", "template", "date"):
+        if getattr(args, name) is None:
+            raise ValueError(f"Explicit configuration requires --{name.replace('_', '-')}")
     output = prepare(
         load_config(args.config), ranks=args.mpi_ranks, output=args.output,
         vbal=args.vbal, nicas=args.nicas, stddev=args.stddev,
