@@ -152,11 +152,24 @@ def pbs_script(source, root, output, ranks, ranks_per_node=None):
     suffix = re.sub(r":mpiprocs=\d+", f":mpiprocs={per_node}", suffix)
     suffix = re.sub(r":ncpus=\d+", f":ncpus={cpus}", suffix)
     lines[select_index] = match.group(1) + str(ranks // per_node) + suffix
-    cwd = one([i for i, line in enumerate(lines[:index])
-               if line.startswith("cd ")], "PBS working directory")
-    if Path(shlex.split(lines[cwd])[1]).resolve() != root:
-        raise ValueError("PBS working directory does not match selected cycle")
-    lines[cwd] = "cd " + shlex.quote(str(output))
+    # Site bootstrap may cd into the stack and back several times.
+    # Redirect only literal changes to the source cycle; retain stack setup.
+    root = Path(root).resolve()
+    cycle_changes = []
+    for i, line in enumerate(lines[:index]):
+        if not re.match(r"^\s*cd\s+", line):
+            continue
+        try:
+            args = shlex.split(line, comments=True)
+        except ValueError:
+            continue
+        if len(args) == 2 and Path(args[1]).is_absolute():
+            if Path(args[1]).resolve() == root:
+                cycle_changes.append(i)
+    if not cycle_changes:
+        raise ValueError("No literal PBS cd to the selected JEDI cycle")
+    for i in cycle_changes:
+        lines[i] = "cd " + shlex.quote(str(output))
     for i in range(index):
         if lines[i].startswith("#PBS -N "):
             lines[i] = "#PBS -N BPartition"
@@ -165,7 +178,12 @@ def pbs_script(source, root, output, ranks, ranks_per_node=None):
         else:
             lines[i] = lines[i].replace(str(exe), str(toolbox))
     command = shlex.join([*launcher, str(toolbox), "partition.yaml"])
-    return "\n".join(lines[:index] + [command + " > partition.runlog 2> stderr.log", ""])
+    # Ensure relative application paths resolve in the isolated workspace,
+    # regardless of the final directory selected by the site bootstrap.
+    return "\n".join(lines[:index] + [
+        "cd " + shlex.quote(str(output)),
+        command + " > partition.runlog 2> stderr.log", "",
+    ])
 
 
 def prepare_experiment(experiment, *, cycle=None, ranks=None, output=None,
