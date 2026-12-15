@@ -15,7 +15,15 @@ def test_conversion_preserves_science_and_original():
             }},
         ],
     }}
-    result = conversion_yaml(original)["background error"]
+    original["dirac"] = {"ndir": 1}
+    original["output dirac"] = {"filename": "unused.nc"}
+    original["background error"]["randomization size"] = 10
+    converted = conversion_yaml(original)
+    assert "dirac" not in converted
+    assert "output dirac" not in converted
+    assert "randomization size" not in converted["background error"]
+    assert "dirac" in original
+    result = converted["background error"]
     nicas = result["saber central block"]["read"]
     assert nicas["drivers"]["read global nicas"]
     assert nicas["drivers"]["write local nicas"]
@@ -44,6 +52,7 @@ def test_pbs_reuses_resources(tmp_path):
 #PBS -N jedi
 #PBS -l select=2:ncpus=128:mpiprocs=128
 #PBS -q pesqmini
+#PBS -l walltime=00:30:00
 set -euo pipefail
 cd {root}
 cd /opt/spack-stack
@@ -60,3 +69,8 @@ mpiexec -n 256 {exe} variational.yaml > jedi.stdout.log 2> jedi.stderr.log
     assert "cd /opt/spack-stack" in result
     assert f"cd {root}\n" not in result
     assert result.splitlines()[-2] == f"cd {output}"
+    aux = pbs_script(source, root, output, 256, 256, queue="aux",
+                     walltime="04:00:00", memory="1200gb")
+    assert "#PBS -q aux" in aux
+    assert "select=1:ncpus=256:mpiprocs=256:mem=1200gb" in aux
+    assert "#PBS -l walltime=04:00:00" in aux
