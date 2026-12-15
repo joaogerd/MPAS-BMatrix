@@ -28,3 +28,30 @@ def test_conversion_preserves_science_and_original():
     assert not vbal["drivers"]["compute vertical balance"]
     assert vbal["vertical balance"] == {"vbal": ["unchanged"]}
     assert original["background error"]["saber central block"]["read"]["drivers"]["read local nicas"]
+
+
+def test_pbs_reuses_resources(tmp_path):
+    from bmatrix.partition_experiment import pbs_script
+
+    root = tmp_path / "cycle"
+    root.mkdir()
+    output = tmp_path / "output"
+    exe = tmp_path / "mpasjedi_variational.x"
+    toolbox = tmp_path / "mpasjedi_error_covariance_toolbox.x"
+    toolbox.touch()
+    toolbox.chmod(0o755)
+    source = f"""#!/bin/bash
+#PBS -N jedi
+#PBS -l select=2:ncpus=128:mpiprocs=128
+#PBS -q pesqmini
+set -euo pipefail
+cd {root}
+export OMP_NUM_THREADS=1
+mpiexec -n 256 {exe} variational.yaml > jedi.stdout.log 2> jedi.stderr.log
+"""
+    result = pbs_script(source, root, output, 256)
+    assert "select=2:ncpus=128:mpiprocs=128" in result
+    assert f"cd {output}" in result
+    assert f"mpiexec -n 256 {toolbox} partition.yaml" in result
+    assert "variational.yaml" not in result
+    assert "pesqmini" in result
