@@ -76,3 +76,22 @@ The options queue, walltime and memory are supported in experiment discovery mod
 The no-Dirac path is documented by SABER ErrorCovarianceToolbox.h at commit
 d7fd6660e47aaf0496701e53a09a68fdec10f25e. Confirm the installed binary supports
 this path. Construction itself may still require substantial memory.
+
+
+## Monitor a submitted job
+
+Append --wait --poll-seconds 30 to --submit for the interactive Braille
+spinner. Without --wait submission remains nonblocking. Reattach to an existing
+job without resubmitting:
+
+```bash
+mpas-bmatrix partition-monitor work/bmatrix-partition/20260130T000000Z-np256-aux
+```
+
+The monitor queries qstat -fx once per interval, shows scheduler walltime and
+reported memory, the last recognized scientific log marker, and the number of
+nonempty local products. File count is not proof of scientific progress or
+validity. A successful scheduler exit is followed by output validation; failed
+or unavailable scheduler status is not treated as success. Ctrl+C detaches
+without cancelling the PBS job. If several submitted workspaces exist, provide
+the exact workspace path. Redirected output uses persistent status lines.
