@@ -113,7 +113,14 @@ def build_parser() -> argparse.ArgumentParser:
         partition.add_argument("--" + name, type=Path)
     partition.add_argument("--date", help="UTC ISO: YYYY-MM-DDTHH:MM:SSZ")
     partition.add_argument("--submit", action="store_true")
+    partition.add_argument("--wait", action="store_true", help="Monitor submitted job and validate outputs")
+    partition.add_argument("--poll-seconds", type=int, default=30)
     partition.set_defaults(handler=_partition)
+
+    partition_monitor = sub.add_parser("partition-monitor", help="Reconnect to a submitted partition job.")
+    partition_monitor.add_argument("workspace", nargs="?", type=Path, default=Path("."))
+    partition_monitor.add_argument("--poll-seconds", type=int, default=30)
+    partition_monitor.set_defaults(handler=_partition_monitor)
 
     partition_check = sub.add_parser("partition-validate", help="Valida produtos locais.")
     partition_check.add_argument("output", type=Path)
@@ -273,6 +280,17 @@ def _products(args: argparse.Namespace) -> int:
 def _partition(args: argparse.Namespace) -> int:
     from .partition import prepare, submit
 
+    if args.wait and not args.submit:
+        raise ValueError("--wait requires --submit")
+    if args.poll_seconds < 1:
+        raise ValueError("--poll-seconds must be positive")
+
+    def submit_and_wait(output):
+        print(submit(output))
+        if args.wait:
+            from .partition_monitor import monitor
+            monitor(output, args.poll_seconds)
+
     if args.experiment is not None or args.config is None:
         from .partition_experiment import prepare_experiment
 
@@ -289,7 +307,7 @@ def _partition(args: argparse.Namespace) -> int:
         if not args.dry_run:
             print(output)
             if args.submit:
-                print(submit(output))
+                submit_and_wait(output)
         return 0
     if any((args.queue, args.walltime, args.memory)):
         raise ValueError("PBS overrides require experiment discovery")
@@ -306,7 +324,14 @@ def _partition(args: argparse.Namespace) -> int:
     )
     print(output)
     if args.submit:
-        print(submit(output))
+        submit_and_wait(output)
+    return 0
+
+
+def _partition_monitor(args: argparse.Namespace) -> int:
+    from .partition_monitor import monitor
+
+    monitor(args.workspace, args.poll_seconds)
     return 0
 
 
