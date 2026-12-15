@@ -21,7 +21,11 @@ from .vbal_core.static import link_static_files
 def conversion_yaml(data: dict) -> dict:
     """Preserve the full B science contract and switch only BUMP I/O drivers."""
     data = deepcopy(data)
+    for key in ("dirac", "output dirac", "diagnostic points", "covariance profile",
+                "output perturbations", "output states", "output variance"):
+        data.pop(key, None)
     covariance = data["background error"]
+    covariance.pop("randomization size", None)
     nicas = covariance["saber central block"]["read"]["drivers"]
     nicas.update({"read local nicas": False, "read global nicas": True,
                   "write local nicas": True, "write global nicas": False,
