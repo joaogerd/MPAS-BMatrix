@@ -99,6 +99,40 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(products)
     _add_pair_source(products)
     products.set_defaults(handler=_products)
+    partition = sub.add_parser("partition", help="Redistribui a matriz B global sem treinamento.")
+    partition.add_argument("experiment", nargs="?", type=Path)
+    partition.add_argument("--config")
+    partition.add_argument("--cycle")
+    partition.add_argument("--dry-run", action="store_true")
+    partition.add_argument("--mpi-ranks", type=int)
+    partition.add_argument("--ranks-per-node", type=int)
+    partition.add_argument("--queue")
+    partition.add_argument("--walltime")
+    partition.add_argument("--memory", help="PBS memory per node, e.g. 1200gb")
+    for name in ("output", "vbal", "nicas", "stddev", "background", "template"):
+        partition.add_argument("--" + name, type=Path)
+    partition.add_argument("--date", help="UTC ISO: YYYY-MM-DDTHH:MM:SSZ")
+    partition.add_argument("--submit", action="store_true")
+    partition.add_argument("--wait", action="store_true", help="Monitor submitted job and validate outputs")
+    partition.add_argument("--poll-seconds", type=int, default=30)
+    partition.add_argument("--publish", action="store_true", help="Publish after successful validation")
+    partition.add_argument("--publish-dir", type=Path, help="Custom covariance destination")
+    partition.set_defaults(handler=_partition)
+
+    partition_monitor = sub.add_parser("partition-monitor", help="Reconnect to a submitted partition job.")
+    partition_monitor.add_argument("workspace", nargs="?", type=Path, default=Path("."))
+    partition_monitor.add_argument("--poll-seconds", type=int, default=30)
+    partition_monitor.set_defaults(handler=_partition_monitor)
+
+    partition_publish = sub.add_parser("partition-publish", help="Publish a completed partition job.")
+    partition_publish.add_argument("workspace", type=Path)
+    partition_publish.add_argument("--publish-dir", type=Path)
+    partition_publish.add_argument("--dry-run", action="store_true")
+    partition_publish.set_defaults(handler=_partition_publish)
+
+    partition_check = sub.add_parser("partition-validate", help="Valida produtos locais.")
+    partition_check.add_argument("output", type=Path)
+    partition_check.set_defaults(handler=_partition_validate)
     return parser
 
 
@@ -248,6 +282,87 @@ def _products(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     resolved = plan(config, _request(args))
     print(json.dumps({key: str(value) for key, value in asdict(resolved.final_products).items()}, indent=2, sort_keys=True))
+    return 0
+
+
+def _partition(args: argparse.Namespace) -> int:
+    from .partition import prepare, submit
+
+    if args.publish_dir is not None and not args.publish:
+        raise ValueError("--publish-dir requires --publish")
+    if args.publish and not args.dry_run and not (args.submit and args.wait):
+        raise ValueError("--publish requires --submit --wait, or use partition-publish later")
+    if args.wait and not args.submit:
+        raise ValueError("--wait requires --submit")
+    if args.poll_seconds < 1:
+        raise ValueError("--poll-seconds must be positive")
+
+    def submit_and_wait(output):
+        print(submit(output))
+        if args.wait:
+            from .partition_monitor import monitor
+            monitor(output, args.poll_seconds)
+
+    if args.experiment is not None or args.config is None:
+        from .partition_experiment import prepare_experiment
+
+        if any(getattr(args, name) is not None for name in
+               ("config", "vbal", "nicas", "stddev", "background", "template", "date")):
+            raise ValueError("Use experiment discovery or explicit training configuration, not both")
+        if args.dry_run and args.submit:
+            raise ValueError("--dry-run cannot be combined with --submit")
+        output = prepare_experiment(
+            args.experiment or Path("."), cycle=args.cycle, ranks=args.mpi_ranks,
+            output=args.output, ranks_per_node=args.ranks_per_node, dry_run=args.dry_run,
+            queue=args.queue, walltime=args.walltime, memory=args.memory,
+            publish=args.publish, publish_dir=args.publish_dir,
+        )
+        if not args.dry_run:
+            print(output)
+            if args.submit:
+                submit_and_wait(output)
+        return 0
+    if args.publish:
+        raise ValueError("Automatic publication requires experiment discovery; use partition-publish for explicit workspaces")
+    if any((args.queue, args.walltime, args.memory)):
+        raise ValueError("PBS overrides require experiment discovery")
+    if args.dry_run or args.cycle:
+        raise ValueError("--dry-run and --cycle require experiment discovery")
+    for name in ("mpi_ranks", "output", "vbal", "nicas", "stddev", "background", "template", "date"):
+        if getattr(args, name) is None:
+            raise ValueError(f"Explicit configuration requires --{name.replace('_', '-')}")
+    output = prepare(
+        load_config(args.config), ranks=args.mpi_ranks, output=args.output,
+        vbal=args.vbal, nicas=args.nicas, stddev=args.stddev,
+        background=args.background, template=args.template, date=args.date,
+        ranks_per_node=args.ranks_per_node,
+    )
+    print(output)
+    if args.submit:
+        submit_and_wait(output)
+    return 0
+
+
+def _partition_monitor(args: argparse.Namespace) -> int:
+    from .partition_monitor import monitor
+
+    monitor(args.workspace, args.poll_seconds)
+    return 0
+
+
+def _partition_publish(args: argparse.Namespace) -> int:
+    from .partition_monitor import resolve_workspace
+    from .partition_publish import publish
+
+    publish(resolve_workspace(args.workspace), args.publish_dir, dry_run=args.dry_run)
+    return 0
+
+
+def _partition_validate(args: argparse.Namespace) -> int:
+    from .partition import validate
+
+    validate(args.output)
+    print("SUCCESS: local covariance products validated.")
     return 0
 
 
