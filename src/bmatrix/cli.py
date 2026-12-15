@@ -106,6 +106,9 @@ def build_parser() -> argparse.ArgumentParser:
     partition.add_argument("--dry-run", action="store_true")
     partition.add_argument("--mpi-ranks", type=int)
     partition.add_argument("--ranks-per-node", type=int)
+    partition.add_argument("--queue")
+    partition.add_argument("--walltime")
+    partition.add_argument("--memory", help="PBS memory per node, e.g. 1200gb")
     for name in ("output", "vbal", "nicas", "stddev", "background", "template"):
         partition.add_argument("--" + name, type=Path)
     partition.add_argument("--date", help="UTC ISO: YYYY-MM-DDTHH:MM:SSZ")
@@ -281,12 +284,15 @@ def _partition(args: argparse.Namespace) -> int:
         output = prepare_experiment(
             args.experiment or Path("."), cycle=args.cycle, ranks=args.mpi_ranks,
             output=args.output, ranks_per_node=args.ranks_per_node, dry_run=args.dry_run,
+            queue=args.queue, walltime=args.walltime, memory=args.memory,
         )
         if not args.dry_run:
             print(output)
             if args.submit:
                 print(submit(output))
         return 0
+    if any((args.queue, args.walltime, args.memory)):
+        raise ValueError("PBS overrides require experiment discovery")
     if args.dry_run or args.cycle:
         raise ValueError("--dry-run and --cycle require experiment discovery")
     for name in ("mpi_ranks", "output", "vbal", "nicas", "stddev", "background", "template", "date"):
