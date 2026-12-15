@@ -46,7 +46,9 @@ def test_pbs_reuses_resources(tmp_path):
 #PBS -q pesqmini
 set -euo pipefail
 cd {root}
+cd /opt/spack-stack
 export OMP_NUM_THREADS=1
+cd {root}
 mpiexec -n 256 {exe} variational.yaml > jedi.stdout.log 2> jedi.stderr.log
 """
     result = pbs_script(source, root, output, 256)
@@ -55,3 +57,6 @@ mpiexec -n 256 {exe} variational.yaml > jedi.stdout.log 2> jedi.stderr.log
     assert f"mpiexec -n 256 {toolbox} partition.yaml" in result
     assert "variational.yaml" not in result
     assert "pesqmini" in result
+    assert "cd /opt/spack-stack" in result
+    assert f"cd {root}\n" not in result
+    assert result.splitlines()[-2] == f"cd {output}"
