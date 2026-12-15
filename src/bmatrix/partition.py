@@ -25,6 +25,7 @@ def conversion_yaml(data: dict) -> dict:
     nicas = covariance["saber central block"]["read"]["drivers"]
     nicas.update({"read local nicas": False, "read global nicas": True,
                   "write local nicas": True, "write global nicas": False,
+                  "write nicas grids": True,
                   "compute nicas": False})
     blocks = [b for b in covariance["saber outer blocks"]
               if b["saber block name"] == "BUMP_VerticalBalance"]
@@ -95,7 +96,7 @@ def prepare(config: dict, *, ranks: int, output: Path, vbal: Path, nicas: Path,
         "ranks": ranks, "partition": str(partition.resolve()),
         "partition_sha256": hashlib.sha256(partition.read_bytes()).hexdigest(),
         "mesh": mesh["name"], "date": date, "vbal_prefix": vprefix,
-        "nicas_prefix": nprefix, "stddev": str(stddev),
+        "nicas_prefix": nprefix, "stddev": str(stddev), "nicas_grids": True,
         "inputs": {k: [str(p.resolve()) for p in v] for k, v in sources.items()},
         "background": str(background), "template": str(template),
     }
@@ -116,7 +117,8 @@ def validate(output: Path) -> None:
         raise RuntimeError("Nonzero status in toolbox log")
     for directory, prefix, kinds in (
         ("VBAL", manifest["vbal_prefix"], ("sampling", "vbal")),
-        ("NICAS", manifest["nicas_prefix"], ("nicas",)),
+        ("NICAS", manifest["nicas_prefix"],
+         ("nicas", "nicas_grids") if manifest.get("nicas_grids") else ("nicas",)),
     ):
         for kind in kinds:
             for rank in range(1, ranks + 1):
