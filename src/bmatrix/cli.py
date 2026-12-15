@@ -99,6 +99,19 @@ def build_parser() -> argparse.ArgumentParser:
     _add_common(products)
     _add_pair_source(products)
     products.set_defaults(handler=_products)
+    partition = sub.add_parser("partition", help="Redistribui a matriz B global sem treinamento.")
+    partition.add_argument("--config", required=True)
+    partition.add_argument("--mpi-ranks", type=int, required=True)
+    partition.add_argument("--ranks-per-node", type=int)
+    for name in ("output", "vbal", "nicas", "stddev", "background", "template"):
+        partition.add_argument("--" + name, type=Path, required=True)
+    partition.add_argument("--date", required=True, help="UTC ISO: YYYY-MM-DDTHH:MM:SSZ")
+    partition.add_argument("--submit", action="store_true")
+    partition.set_defaults(handler=_partition)
+
+    partition_check = sub.add_parser("partition-validate", help="Valida produtos locais.")
+    partition_check.add_argument("output", type=Path)
+    partition_check.set_defaults(handler=_partition_validate)
     return parser
 
 
@@ -248,6 +261,29 @@ def _products(args: argparse.Namespace) -> int:
     config = load_config(args.config)
     resolved = plan(config, _request(args))
     print(json.dumps({key: str(value) for key, value in asdict(resolved.final_products).items()}, indent=2, sort_keys=True))
+    return 0
+
+
+def _partition(args: argparse.Namespace) -> int:
+    from .partition import prepare, submit
+
+    output = prepare(
+        load_config(args.config), ranks=args.mpi_ranks, output=args.output,
+        vbal=args.vbal, nicas=args.nicas, stddev=args.stddev,
+        background=args.background, template=args.template, date=args.date,
+        ranks_per_node=args.ranks_per_node,
+    )
+    print(output)
+    if args.submit:
+        print(submit(output))
+    return 0
+
+
+def _partition_validate(args: argparse.Namespace) -> int:
+    from .partition import validate
+
+    validate(args.output)
+    print("SUCCESS: local covariance products validated.")
     return 0
 
 
