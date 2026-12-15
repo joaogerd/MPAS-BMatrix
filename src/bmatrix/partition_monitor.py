@@ -116,6 +116,9 @@ def monitor(path, poll_seconds=30):
                         print(f"PBS {jobid}: exit 0; validating {count}/{expected} files", flush=True)
                         validate(output)
                         print(_paint("✓", "green"), "Local covariance products validated.", flush=True)
+                        if manifest.get("publish_dir"):
+                            from .partition_publish import publish
+                            publish(output, manifest["publish_dir"], scheduler_verified=True)
                         return
                 next_poll = time.monotonic() + poll_seconds
                 if not interactive:
