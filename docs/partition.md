@@ -95,3 +95,33 @@ validity. A successful scheduler exit is followed by output validation; failed
 or unavailable scheduler status is not treated as success. Ctrl+C detaches
 without cancelling the PBS job. If several submitted workspaces exist, provide
 the exact workspace path. Redirected output uses persistent status lines.
+
+
+## Publish validated covariance products
+
+In experiment discovery mode, append --publish to --submit --wait to publish
+after successful PBS completion and structural validation. The default target
+is inferred from the common root of VBAL, NICAS and HDIAG inputs. Set
+--publish-dir to a different covariance root if desired.
+
+```bash
+mpas-bmatrix partition . --queue aux --mpi-ranks 256 --walltime 04:00:00 \
+  --memory 1200gb --submit --wait --publish \
+  --publish-dir /path/to/covariance/x1.655362_30km/55levels
+mpas-bmatrix partition-publish work/bmatrix-partition/20260130T000000Z-np256-aux \
+  --publish-dir /path/to/covariance/x1.655362_30km/55levels
+```
+
+The standalone command also accepts --dry-run and uses a previously recorded
+destination if present; otherwise it infers the original root. A custom root
+receives the required global VBAL/NICAS and StdDev inputs as physical copies
+plus the validated local products. Additional training diagnostics and other
+rank counts are not copied. Identical files are preserved; differing existing
+files abort publication. A per-root lock serializes cooperating publishers;
+files are staged and installed without replacement. The receipt
+partition-manifest-NNNNNN.json records partition SHA-256 and input paths.
+Publication is per-file atomic, not an atomic switch of the entire dataset.
+Do not start assimilation against the new rank count until publication finishes.
+If the monitor is detached, reconnect to complete automatic publication or run
+partition-publish explicitly. Historical PBS status must remain available.
+Structural validation does not establish scientific equivalence.
