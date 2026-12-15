@@ -48,7 +48,7 @@ def discover(experiment, cycle=None, ranks=None):
     cost = science["cost function"]
     iterations = science["variational"]["iterations"]
     geometry = deepcopy(iterations[0]["geometry"])
-    if any(it["geometry"] != geometry for it in iterations):
+    if any(it.get("geometry") != geometry for it in iterations):
         raise ValueError("Multiple inner geometries are not supported")
     background = deepcopy(cost["background"])
     for key in ("nml_file", "streams_file"):
@@ -145,7 +145,7 @@ def pbs_script(source, root, output, ranks, ranks_per_node=None):
     fields = dict(part.split("=", 1) for part in suffix.split(":") if "=" in part)
     old_per_node = int(fields["mpiprocs"])
     old_ncpus = int(fields["ncpus"])
-    per_node = ranks_per_node or old_per_node
+    per_node = old_per_node if ranks_per_node is None else ranks_per_node
     if per_node < 1 or ranks % per_node or old_ncpus % old_per_node:
         raise ValueError("Specify a compatible --ranks-per-node")
     cpus = per_node * (old_ncpus // old_per_node)
@@ -196,12 +196,15 @@ def prepare_experiment(experiment, *, cycle=None, ranks=None, output=None,
                 "inputs": {k: [str(p.resolve()) for p in v]
                            for k, v in plan["sources"].items()}}
     if dry_run:
+        print(yaml.safe_dump(data, sort_keys=False))
         print(json.dumps({**manifest, "output": str(output)}, indent=2))
         print(script)
         return output
     output.mkdir(parents=True, exist_ok=False)
     # Stage only runtime input files, never link a writable directory from the DA run.
     for path in root.iterdir():
+        if path.is_symlink() and not path.exists():
+            raise FileNotFoundError(f"Broken runtime link: {path}")
         if path.is_file() and (path.name.startswith(("stream_list.", "templateFields."))
                                or path.name.endswith((".nc", ".TBL", ".DBL"))
                                or path.name in ("geovars.yaml", "keptvars.yaml")
