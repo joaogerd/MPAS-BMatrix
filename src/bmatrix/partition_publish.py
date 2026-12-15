@@ -85,7 +85,7 @@ def publish(workspace, override=None, *, dry_run=False, scheduler_verified=False
     """
     workspace = Path(workspace).resolve()
     manifest = json.loads((workspace / "partition-manifest.json").read_text())
-    target = destination(manifest, override)
+    target = destination(manifest, override if override is not None else manifest.get("publish_dir"))
     if target == workspace or workspace in target.parents:
         raise ValueError("Publication destination must be outside the workspace")
     plan = publication_plan(workspace, manifest, target)
@@ -129,10 +129,21 @@ def publish(workspace, override=None, *, dry_run=False, scheduler_verified=False
                 raise FileExistsError(f"Conflicting partition provenance: {receipt}")
     target.mkdir(parents=True, exist_ok=True)
     # Serialize cooperating publishers of the same rank count.
-    lock = target / f".partition-publish-{ranks:06d}.lock"
+    lock = target / ".partition-publish.lock"
     lock.mkdir()
     created = []
     try:
+        # Repeat conflict checks under the lock, including the receipt.
+        for source, dest in plan:
+            if _exists(dest) and not _same(source, dest):
+                raise FileExistsError(f"Conflicting existing covariance product: {dest}")
+        if _exists(receipt):
+            if receipt.is_symlink() or not receipt.is_file():
+                raise FileExistsError(receipt)
+            previous = json.loads(receipt.read_text())
+            if any(previous.get(key) != provenance[key] for key in ("mesh", "ranks", "partition_sha256")):
+                raise FileExistsError(f"Conflicting partition provenance: {receipt}")
+        pending = [(source, dest) for source, dest in plan if not _exists(dest)]
         for source, dest in pending:
             dest.parent.mkdir(parents=True, exist_ok=True)
             if dest.parent.is_symlink():
