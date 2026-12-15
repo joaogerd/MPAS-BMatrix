@@ -1,0 +1,39 @@
+# Global-to-local covariance repartition (experimental)
+
+Use existing global VBAL sampling, VBAL and merged NICAS products rather than
+retraining. The command prepares a new isolated workspace and uses the existing
+full-B DIRAC toolbox renderer and PBS environment. It does run a DIRAC
+diagnostic after initialization; it is not a pure I/O-only executable.
+
+```bash
+mpas-bmatrix partition --config "$CONFIG" --mpi-ranks 256 \
+  --ranks-per-node "$RANKS_PER_NODE" --output "$OUTPUT" \
+  --vbal "$GLOBAL_VBAL_DIR" --nicas "$GLOBAL_NICAS_DIR" \
+  --stddev "$STDDEV" --background "$JEDI_BACKGROUND" \
+  --template "$TEMPLATE_FIELDS" --date "$BACKGROUND_DATE"
+cd "$OUTPUT"
+qsub qsub_partition.bash
+mpas-bmatrix partition-validate "$OUTPUT"
+```
+
+Alternatively append --submit to the preparation command. Validate only after
+the job has finished. The output directory must not exist. The date must be UTC
+ISO format, e.g. 2026-01-30T00:00:00Z, matching the input state. Background must
+already be suitable for the full-B toolbox; template is the matching MPAS
+templateFields source. Use the same scientific case configuration, mesh,
+vertical grid, aliases, BUMP version and partition file as the target DA run.
+The selected ranks override mesh.nproc only for this run. Set ranks per node
+according to the site allocation; omitted means one node.
+
+Global files are symlinked into new VBAL and NICAS subdirectories; the original
+products are not overwritten. STDDEV remains unchanged. The manifest records
+the target graph partition checksum and source paths. Validation requires a
+successful toolbox log, readable NetCDF files for every expected rank and
+unchanged partition checksum. It does not certify scientific equivalence.
+Compare a local-read DIRAC run against a global-read reference before deploying.
+Do not copy products to a shared operational directory before validation.
+The compiled SABER version and actual 30-km memory/I/O behavior must be tested
+on JACI. Additional NICAS grid products may be required by particular versions.
+
+Upstream implementation reference:
+https://github.com/JCSDA/saber/blob/d7fd6660e47aaf0496701e53a09a68fdec10f25e/src/saber/bump/type_vbal.fypp#L1406-L1407
