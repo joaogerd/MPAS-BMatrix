@@ -207,7 +207,8 @@ def pbs_script(source, root, output, ranks, ranks_per_node=None, *,
 
 def prepare_experiment(experiment, *, cycle=None, ranks=None, output=None,
                        ranks_per_node=None, dry_run=False,
-                       queue=None, walltime=None, memory=None):
+                       queue=None, walltime=None, memory=None,
+                       publish=False, publish_dir=None):
     plan = discover(experiment, cycle, ranks)
     root = plan["root"]
     ranks = plan["ranks"]
@@ -233,6 +234,14 @@ def prepare_experiment(experiment, *, cycle=None, ranks=None, output=None,
                 "nicas_grids": True,
                 "inputs": {k: [str(p.resolve()) for p in v]
                            for k, v in plan["sources"].items()}}
+    if publish:
+        from .partition_publish import destination, publication_plan
+        target = destination(manifest, publish_dir)
+        if target == output or output in target.parents:
+            raise ValueError("Publication destination must be outside the workspace")
+        manifest["publish_dir"] = str(target)
+        print(f"Publish destination: {target}")
+        print(f"Planned files: {len(publication_plan(output, manifest, target))}")
     if dry_run:
         print(yaml.safe_dump(data, sort_keys=False))
         print(json.dumps({**manifest, "output": str(output)}, indent=2))
