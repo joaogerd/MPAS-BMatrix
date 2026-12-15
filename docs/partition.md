@@ -37,3 +37,27 @@ on JACI. Additional NICAS grid products may be required by particular versions.
 
 Upstream implementation reference:
 https://github.com/JCSDA/saber/blob/d7fd6660e47aaf0496701e53a09a68fdec10f25e/src/saber/bump/type_vbal.fypp#L1406-L1407
+
+
+## Automatic discovery from a prepared MONAN-JEDI experiment
+
+```bash
+mpas-bmatrix partition . --dry-run
+mpas-bmatrix partition . --submit
+mpas-bmatrix partition-validate work/bmatrix-partition/20260130T000000Z-np256
+```
+
+The experiment mode reads variational.yaml and run_jedi.pbs from the prepared
+cycle. If multiple cycles exist, select one with --cycle YYYYMMDDTHHMMSSZ.
+A prepared cycle directory can also be supplied directly. The target rank count
+defaults to the staged graph partition; --mpi-ranks selects a different
+available partition. The PBS layout is inherited, optionally overridden by
+--ranks-per-node. No training YAML is needed. Dry run prints the resolved
+configuration and PBS plan without writing files. Review the inherited bootstrap
+before submitting. The default output is a new directory under
+work/bmatrix-partition; the existing experiment and covariance data are not
+intentionally modified. This mode supports the prepared static SABER
+BUMP_NICAS/VerticalBalance recipe, not arbitrary hybrid or multiresolution
+configurations. It still runs a one-point DIRAC diagnostic. Validation includes
+NICAS grids as well as the three primary local product sets. Runtime verification
+on JACI remains mandatory.
