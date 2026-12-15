@@ -117,7 +117,8 @@ def one_block(covariance, name):
                 if b["saber block name"] == name], name)
 
 
-def pbs_script(source, root, output, ranks, ranks_per_node=None):
+def pbs_script(source, root, output, ranks, ranks_per_node=None, *,
+               queue=None, walltime=None, memory=None):
     """Reuse generated runtime setup, but replace the application and workdir."""
     lines = source.splitlines()
     launch = [i for i, line in enumerate(lines)
@@ -151,6 +152,24 @@ def pbs_script(source, root, output, ranks, ranks_per_node=None):
     cpus = per_node * (old_ncpus // old_per_node)
     suffix = re.sub(r":mpiprocs=\d+", f":mpiprocs={per_node}", suffix)
     suffix = re.sub(r":ncpus=\d+", f":ncpus={cpus}", suffix)
+    if queue is not None:
+        if not re.fullmatch(r"[A-Za-z0-9_.-]+", queue):
+            raise ValueError("Invalid PBS queue")
+        qi = one([i for i, line in enumerate(lines[:index])
+                  if re.match(r"^#PBS\s+-q\s+", line)], "PBS queue")
+        lines[qi] = "#PBS -q " + queue
+        # Let PBS choose the worktype default for the new queue.
+        suffix = re.sub(r":worktype=[^:]+", "", suffix)
+    if walltime is not None:
+        if not re.fullmatch(r"\d+:[0-5]\d:[0-5]\d", walltime) or walltime == "00:00:00":
+            raise ValueError("Walltime must be positive HH:MM:SS")
+        wi = one([i for i, line in enumerate(lines[:index])
+                  if re.match(r"^#PBS\s+-l\s+walltime=", line)], "PBS walltime")
+        lines[wi] = "#PBS -l walltime=" + walltime
+    if memory is not None:
+        if not re.fullmatch(r"[1-9]\d*(?:kb|mb|gb|tb)", memory.lower()):
+            raise ValueError("Memory per node must be a PBS size, e.g. 1200gb")
+        suffix = re.sub(r":mem=[^:]+", "", suffix) + ":mem=" + memory.lower()
     lines[select_index] = match.group(1) + str(ranks // per_node) + suffix
     # Site bootstrap may cd into the stack and back several times.
     # Redirect only literal changes to the source cycle; retain stack setup.
@@ -187,7 +206,8 @@ def pbs_script(source, root, output, ranks, ranks_per_node=None):
 
 
 def prepare_experiment(experiment, *, cycle=None, ranks=None, output=None,
-                       ranks_per_node=None, dry_run=False):
+                       ranks_per_node=None, dry_run=False,
+                       queue=None, walltime=None, memory=None):
     plan = discover(experiment, cycle, ranks)
     root = plan["root"]
     ranks = plan["ranks"]
@@ -195,15 +215,15 @@ def prepare_experiment(experiment, *, cycle=None, ranks=None, output=None,
                   f"{root.name}-np{ranks}").resolve()
     if output.exists():
         raise FileExistsError(output)
-    script = pbs_script(plan["pbs"].read_text(), root, output, ranks, ranks_per_node)
+    script = pbs_script(plan["pbs"].read_text(), root, output, ranks, ranks_per_node,
+                        queue=queue, walltime=walltime, memory=memory)
     data = plan["data"]
-    # A minimal DIRAC uses one configured control. It is not a new calibration.
-    controls = data["background error"]["saber central block"]["active variables"]
-    data["dirac"] = {"ndir": 1, "dirLats": [0.0], "dirLons": [0.0],
-                     "ildir": 1, "dirvar": controls[0]}
-    data["output dirac"] = {"filename": "mpas.dirac.nc",
-                            "date": data["background"]["date"], "stream name": "control"}
-    manifest = {"ranks": ranks, "mesh": plan["mesh"], "cells": plan["cells"],
+    # The SABER toolbox constructs the covariance when dirac is absent.
+    # Use analysis-space increments, not the full forecast-state variable list.
+    data["increment variables"] = list(data["background error"]["linear variable change"]["output variables"])
+    std = one_block(data["background error"], "StdDev")["read"]["model file"]
+    std["date"] = data["background"]["date"]
+    manifest = {"mode": "covariance-construction", "ranks": ranks, "mesh": plan["mesh"], "cells": plan["cells"],
                 "levels": plan["levels"], "cycle": str(root),
                 "partition": str(plan["partition"].resolve()),
                 "partition_sha256": hashlib.sha256(plan["partition"].read_bytes()).hexdigest(),
