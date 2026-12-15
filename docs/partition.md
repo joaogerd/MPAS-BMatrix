@@ -2,8 +2,8 @@
 
 Use existing global VBAL sampling, VBAL and merged NICAS products rather than
 retraining. The command prepares a new isolated workspace and uses the existing
-full-B DIRAC toolbox renderer and PBS environment. It does run a DIRAC
-diagnostic after initialization; it is not a pure I/O-only executable.
+covariance toolbox and PBS environment. The configuration omits Dirac and
+randomization; SABER constructs the covariance without applying it to an increment.
 
 ```bash
 mpas-bmatrix partition --config "$CONFIG" --mpi-ranks 256 \
@@ -58,6 +58,21 @@ before submitting. The default output is a new directory under
 work/bmatrix-partition; the existing experiment and covariance data are not
 intentionally modified. This mode supports the prepared static SABER
 BUMP_NICAS/VerticalBalance recipe, not arbitrary hybrid or multiresolution
-configurations. It still runs a one-point DIRAC diagnostic. Validation includes
+configurations. No DIRAC diagnostic is performed. Validation includes
 NICAS grids as well as the three primary local product sets. Runtime verification
 on JACI remains mandatory.
+
+For JACI auxiliary nodes, use a fresh output directory to preserve failed attempts:
+
+```bash
+mpas-bmatrix partition . --queue aux --mpi-ranks 256 --ranks-per-node 256 \\
+  --walltime 04:00:00 --memory 1200gb \\
+  --output work/bmatrix-partition/20260130T000000Z-np256-aux --dry-run
+```
+
+Replace --dry-run with --submit after reviewing the rendered configuration.
+Memory is requested per node, not per rank. The queue's default worktype applies.
+The options queue, walltime and memory are supported in experiment discovery mode.
+The no-Dirac path is documented by SABER ErrorCovarianceToolbox.h at commit
+d7fd6660e47aaf0496701e53a09a68fdec10f25e. Confirm the installed binary supports
+this path. Construction itself may still require substantial memory.
