@@ -171,3 +171,7 @@ The `check-config` preflight mirrors the real runtime consumers: partition looku
 uses the configured graph basename, mandatory static/mesh resources cannot be
 silently omitted, and `STACK_ROOT` may name either the checkout or its immediate
 parent containing `spack-stack/`.
+
+## Repartition existing global covariance products
+
+See [global-to-local repartition](docs/partition.md) for the experimental `mpas-bmatrix partition` and `partition-validate` commands.
