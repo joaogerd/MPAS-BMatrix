@@ -115,12 +115,20 @@ def build_parser() -> argparse.ArgumentParser:
     partition.add_argument("--submit", action="store_true")
     partition.add_argument("--wait", action="store_true", help="Monitor submitted job and validate outputs")
     partition.add_argument("--poll-seconds", type=int, default=30)
+    partition.add_argument("--publish", action="store_true", help="Publish after successful validation")
+    partition.add_argument("--publish-dir", type=Path, help="Custom covariance destination")
     partition.set_defaults(handler=_partition)
 
     partition_monitor = sub.add_parser("partition-monitor", help="Reconnect to a submitted partition job.")
     partition_monitor.add_argument("workspace", nargs="?", type=Path, default=Path("."))
     partition_monitor.add_argument("--poll-seconds", type=int, default=30)
     partition_monitor.set_defaults(handler=_partition_monitor)
+
+    partition_publish = sub.add_parser("partition-publish", help="Publish a completed partition job.")
+    partition_publish.add_argument("workspace", type=Path)
+    partition_publish.add_argument("--publish-dir", type=Path)
+    partition_publish.add_argument("--dry-run", action="store_true")
+    partition_publish.set_defaults(handler=_partition_publish)
 
     partition_check = sub.add_parser("partition-validate", help="Valida produtos locais.")
     partition_check.add_argument("output", type=Path)
@@ -280,6 +288,10 @@ def _products(args: argparse.Namespace) -> int:
 def _partition(args: argparse.Namespace) -> int:
     from .partition import prepare, submit
 
+    if args.publish_dir is not None and not args.publish:
+        raise ValueError("--publish-dir requires --publish")
+    if args.publish and not args.dry_run and not (args.submit and args.wait):
+        raise ValueError("--publish requires --submit --wait, or use partition-publish later")
     if args.wait and not args.submit:
         raise ValueError("--wait requires --submit")
     if args.poll_seconds < 1:
@@ -303,12 +315,15 @@ def _partition(args: argparse.Namespace) -> int:
             args.experiment or Path("."), cycle=args.cycle, ranks=args.mpi_ranks,
             output=args.output, ranks_per_node=args.ranks_per_node, dry_run=args.dry_run,
             queue=args.queue, walltime=args.walltime, memory=args.memory,
+            publish=args.publish, publish_dir=args.publish_dir,
         )
         if not args.dry_run:
             print(output)
             if args.submit:
                 submit_and_wait(output)
         return 0
+    if args.publish:
+        raise ValueError("Automatic publication requires experiment discovery; use partition-publish for explicit workspaces")
     if any((args.queue, args.walltime, args.memory)):
         raise ValueError("PBS overrides require experiment discovery")
     if args.dry_run or args.cycle:
@@ -332,6 +347,14 @@ def _partition_monitor(args: argparse.Namespace) -> int:
     from .partition_monitor import monitor
 
     monitor(args.workspace, args.poll_seconds)
+    return 0
+
+
+def _partition_publish(args: argparse.Namespace) -> int:
+    from .partition_monitor import resolve_workspace
+    from .partition_publish import publish
+
+    publish(resolve_workspace(args.workspace), args.publish_dir, dry_run=args.dry_run)
     return 0
 
 
